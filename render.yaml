@@ -12,7 +12,7 @@ services:
         fromDatabase:
           name: smartwallet-ai-db
           property: connectionString
-      - key: CORS_ORIGINS
+      - key: BACKEND_CORS_ORIGINS
         value: "*"
 
 databases:
