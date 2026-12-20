@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 56" width="260" height="56" role="img" aria-label="SmartWallet AI Logo">
+  <defs>
+    <linearGradient id="swGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#002970"/>
+      <stop offset="100%" stop-color="#00BAF2"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="6" width="44" height="44" rx="12" fill="url(#swGrad)"/>
+  <path d="M14 23 C14 19.7 16.7 17 20 17 L32 17 C33.1 17 34 17.9 34 19 L34 22 L21 22 C19.3 22 18 23.3 18 25 L18 33 C18 34.7 19.3 36 21 36 L34 36 L34 37 C34 38.1 33.1 39 32 39 L20 39 C16.7 39 14 36.3 14 33 Z" fill="#FFFFFF" opacity="0.95"/>
+  <rect x="22" y="25" width="14" height="8" rx="3" fill="#00BAF2"/>
+  <circle cx="26.5" cy="29" r="1.8" fill="#FFFFFF"/>
+  <text x="58" y="27" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="20" font-weight="800" fill="#002970">SmartWallet <tspan fill="#00BAF2">AI</tspan></text>
+  <text x="58" y="43" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#5A6B82" letter-spacing="0.6">INTELLIGENT FINTECH PROTOTYPE</text>
+</svg>
