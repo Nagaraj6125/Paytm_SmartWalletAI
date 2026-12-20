@@ -19,7 +19,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.engagement import Budget
+from app.models.engagement import Budget, Offer
 from app.models.growth import (
     ComboPass,
     FlashOffer,
@@ -37,11 +37,13 @@ from app.schemas.growth import (
     FlashClaimResponse,
     FlashOfferCreateRequest,
     FlashOfferResponse,
+    InterceptAlternative,
     MerchantGrowthHubResponse,
     MerchantGrowthSettingsRequest,
     MerchantGrowthSettingsResponse,
     NeighborhoodComboCreateRequest,
     NeighborhoodComboResponse,
+    PrePinInterceptResponse,
     RecurringBillCreateRequest,
     RecurringBillResponse,
     RecurringBillUpdateRequest,
@@ -1091,3 +1093,137 @@ def toggle_neighborhood_combo(
     db.commit()
     db.refresh(combo)
     return _combo_to_response(db, combo)
+
+
+# ==============================================================================
+# FEATURE 6: Pre-PIN Smart Intercept (Checkout Budget Guard + Alternatives)
+# ==============================================================================
+
+def evaluate_pre_pin_intercept(
+    db: Session,
+    customer: User,
+    amount: Decimal,
+    category: str,
+    merchant_id: Optional[str] = None,
+) -> PrePinInterceptResponse:
+    """Evaluate a pending payment against Safe-to-Spend Today and suggest cheaper local deals."""
+    amt = _q(amount)
+    watchdog = compute_watchdog_and_safe_spend(db, customer)
+    sts = watchdog.safe_to_spend
+    safe_daily = _q(sts.safe_daily_spend)
+    left_today = _q(sts.left_today)
+
+    if safe_daily > Decimal("0.00"):
+        days_used = round(float(amt / safe_daily), 1)
+    else:
+        days_used = 0.0
+
+    is_over = (
+        (left_today <= Decimal("0.00") and amt > Decimal("0.00"))
+        or (safe_daily > Decimal("0.00") and amt > left_today)
+    )
+    overage = _q(max(Decimal("0.00"), amt - max(Decimal("0.00"), left_today)))
+
+    unlock_preview: Optional[str] = None
+    if merchant_id:
+        gs = _get_or_create_growth_settings(db, merchant_id)
+        if gs.referral_enabled and amt >= _q(gs.min_qualifying_spend):
+            unlock_preview = (
+                f"Unlocks a ₹{_q(gs.friend_discount_amount):,.0f} Pass the Treat coupon to share with a friend!"
+            )
+
+    alternatives: List[InterceptAlternative] = []
+    if is_over:
+        now = _utcnow()
+        seen_merchants: set[str] = set()
+        if merchant_id:
+            seen_merchants.add(merchant_id)
+
+        # 1. Check active Flash Offers that cost less than the pending payment
+        flash_rows = db.scalars(
+            select(FlashOffer)
+            .where(FlashOffer.is_active.is_(True), FlashOffer.expires_at >= now)
+            .order_by(FlashOffer.discount_amount.desc())
+        ).all()
+        for fo in flash_rows:
+            if fo.merchant_id in seen_merchants or fo.claimed_count >= fo.max_claims:
+                continue
+            est_spend = _q(max(Decimal("50.00"), fo.min_spend_amount))
+            if est_spend < amt:
+                m = db.get(MerchantProfile, fo.merchant_id)
+                if m:
+                    seen_merchants.add(fo.merchant_id)
+                    alternatives.append(
+                        InterceptAlternative(
+                            merchant_id=m.id,
+                            merchant_name=m.business_name,
+                            category=fo.category,
+                            deal_title=f"{fo.title} (₹{_q(fo.discount_amount):,.0f} off Flash Deal)",
+                            estimated_spend=est_spend,
+                            estimated_savings=_q(amt - est_spend),
+                            source_type="FLASH_OFFER",
+                        )
+                    )
+            if len(alternatives) >= 2:
+                break
+
+        # 2. Check active Merchant Offers if we still need alternatives
+        if len(alternatives) < 2:
+            today = datetime.now().date()
+            offers = db.scalars(
+                select(Offer)
+                .where(Offer.is_active.is_(True), Offer.expiry_date >= today)
+                .order_by(Offer.discount_percentage.desc())
+            ).all()
+            for off in offers:
+                if off.merchant_id in seen_merchants:
+                    continue
+                est_spend = _q(max(Decimal("60.00"), off.min_transaction_amount))
+                if est_spend < amt:
+                    m = db.get(MerchantProfile, off.merchant_id)
+                    if m:
+                        seen_merchants.add(off.merchant_id)
+                        alternatives.append(
+                            InterceptAlternative(
+                                merchant_id=m.id,
+                                merchant_name=m.business_name,
+                                category=off.category,
+                                deal_title=f"{off.title} ({Decimal(off.discount_percentage):.0f}% off)",
+                                estimated_spend=est_spend,
+                                estimated_savings=_q(amt - est_spend),
+                                source_type="MERCHANT_OFFER",
+                            )
+                        )
+                if len(alternatives) >= 2:
+                    break
+
+    if not is_over:
+        headline = f"Safe to pay — within today's ₹{left_today:,.0f} allowance"
+        guidance = (
+            f"After this ₹{amt:,.0f} payment, you still have ₹{_q(left_today - amt):,.0f} left for today."
+        )
+        status_val = "SAFE"
+    else:
+        headline = (
+            f"Heads up: ₹{amt:,.0f} is ₹{overage:,.0f} above today's remaining ₹{max(Decimal('0.00'), left_today):,.0f} limit"
+        )
+        guidance = (
+            f"This single spend uses {days_used:.1f} days of your ₹{safe_daily:,.0f}/day Safe-to-Spend pace."
+            if safe_daily > 0
+            else "Your remaining monthly budget is currently committed to upcoming bills."
+        )
+        status_val = "OVER_DAILY_LIMIT"
+
+    return PrePinInterceptResponse(
+        amount=amt,
+        safe_daily_spend=safe_daily,
+        left_today=left_today,
+        days_of_allowance_used=days_used,
+        is_over_daily_safe=is_over,
+        overage_amount=overage,
+        status=status_val,
+        headline=headline,
+        guidance=guidance,
+        unlock_preview=unlock_preview,
+        alternatives=alternatives,
+    )

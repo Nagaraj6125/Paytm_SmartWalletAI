@@ -44,6 +44,7 @@ A decoupled **React 18 + TypeScript** frontend and **FastAPI + SQLAlchemy + Post
 5. **Flip-the-Menu Live Reverse Auction:** Customers broadcast a live budget + craving (*"₹120 Lunch within 1 km"*); nearby merchants compete with counter-bids (`<= budget_amount`) for 1-tap **Accept & Pay**.
 6. **Crowd-Drop Pricing:** Merchants launch timed cashback ladders (*e.g., 2 friends → ₹15, 3 → ₹25, 5 → ₹40*). As friends join & pay with a `CROWD-XXXXXX` code, **every participant** receives retroactive incremental cashback credits and Soundbox level-up announcements.
 7. **Multilingual Money Coach (`English` | `हिन्दी` | `ಕನ್ನಡ`):** Natural floating tip pop-up + full interactive compound-growth calculator, voice read-aloud, and 30-second financial literacy lessons with quizzes.
+8. **Pre-PIN Smart Intercept:** Evaluates every pending payment against the customer's live **Safe-to-Spend Today** allowance *before* confirmation, warning on daily overages and surfacing cheaper nearby merchant deals with 1-tap switching.
 
 ---
 

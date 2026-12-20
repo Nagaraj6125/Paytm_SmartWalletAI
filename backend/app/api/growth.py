@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from decimal import Decimal
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_customer, require_merchant
@@ -19,6 +22,7 @@ from app.schemas.growth import (
     MerchantGrowthSettingsResponse,
     NeighborhoodComboCreateRequest,
     NeighborhoodComboResponse,
+    PrePinInterceptResponse,
     RecurringBillCreateRequest,
     RecurringBillResponse,
     RecurringBillUpdateRequest,
@@ -92,6 +96,17 @@ def claim_flash(
     db: Session = Depends(get_db),
 ):
     return growth_service.claim_flash_offer(db, customer, flash_id)
+
+
+@router.get("/customer/intercept-check", response_model=PrePinInterceptResponse)
+def check_pre_pin_intercept(
+    amount: Decimal = Query(..., gt=0),
+    category: str = Query(default="Food"),
+    merchant_id: Optional[str] = Query(default=None),
+    customer: User = Depends(require_customer),
+    db: Session = Depends(get_db),
+):
+    return growth_service.evaluate_pre_pin_intercept(db, customer, amount, category, merchant_id)
 
 
 # --- Merchant Endpoints ---

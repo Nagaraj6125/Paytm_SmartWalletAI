@@ -588,3 +588,28 @@ export interface MerchantLiveMarket {
   campaigns: CrowdDropCampaign[];
   active_sessions: CrowdDropSession[];
 }
+
+
+export interface InterceptAlternative {
+  merchant_id: string;
+  merchant_name: string;
+  category: string;
+  deal_title: string;
+  estimated_spend: string | number;
+  estimated_savings: string | number;
+  source_type: "FLASH_OFFER" | "MERCHANT_OFFER";
+}
+
+export interface PrePinIntercept {
+  amount: string | number;
+  safe_daily_spend: string | number;
+  left_today: string | number;
+  days_of_allowance_used: number;
+  is_over_daily_safe: boolean;
+  overage_amount: string | number;
+  status: "SAFE" | "OVER_DAILY_LIMIT";
+  headline: string;
+  guidance: string;
+  unlock_preview?: string | null;
+  alternatives: InterceptAlternative[];
+}

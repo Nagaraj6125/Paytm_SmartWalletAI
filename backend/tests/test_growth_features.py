@@ -205,3 +205,40 @@ def test_safe_to_spend_and_silent_drain_watchdog(client):
     # Savings = ₹30 hike + ₹800 unused = ₹830
     assert Decimal(str(data["potential_monthly_savings"])) == Decimal("830.00")
     assert Decimal(str(data["safe_to_spend"]["safe_daily_spend"])) > Decimal("0.00")
+
+
+
+def test_pre_pin_smart_intercept_and_alternatives(client):
+    c = _make_customer(client, "Meera", 300)
+    m_exp = _make_merchant(client, "Owner1", "Fancy Bistro", "Food")
+    m_alt = _make_merchant(client, "Owner2", "Campus Chai", "Food")
+    m_exp_id = _merchant_id_for(client, m_exp)
+
+    # Campus Chai launches a cheaper Flash Offer
+    fl = client.post(
+        "/api/v1/growth/merchant/flash",
+        headers={"X-Profile-Id": m_alt["id"]},
+        json={
+            "title": "Budget Chai Combo",
+            "discount_amount": 30,
+            "min_spend_amount": 80,
+            "start_hour": 12,
+            "end_hour": 16,
+            "max_claims": 10,
+        },
+    )
+    assert fl.status_code == 201, fl.text
+
+    # Customer tries paying Rs 250 at Fancy Bistro (over daily Safe-to-Spend for Rs 300 balance!)
+    res = client.get(
+        "/api/v1/growth/customer/intercept-check",
+        headers={"X-Profile-Id": c["id"]},
+        params={"amount": 250, "category": "Food", "merchant_id": m_exp_id},
+    )
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["is_over_daily_safe"] is True
+    assert data["status"] == "OVER_DAILY_LIMIT"
+    assert len(data["alternatives"]) == 1
+    assert data["alternatives"][0]["merchant_name"] == "Campus Chai"
+    assert Decimal(str(data["alternatives"][0]["estimated_savings"])) == Decimal("170.00")

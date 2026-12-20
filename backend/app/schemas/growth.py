@@ -246,3 +246,30 @@ class MerchantGrowthHubResponse(BaseModel):
     combos: List[NeighborhoodComboResponse]
     flash_offers: List[FlashOfferResponse]
     available_partners: List[dict]
+
+
+
+# --- Feature 6: Pre-PIN Smart Intercept ---
+
+class InterceptAlternative(BaseModel):
+    merchant_id: str
+    merchant_name: str
+    category: str
+    deal_title: str
+    estimated_spend: Decimal
+    estimated_savings: Decimal
+    source_type: str  # FLASH_OFFER | MERCHANT_OFFER
+
+
+class PrePinInterceptResponse(BaseModel):
+    amount: Decimal
+    safe_daily_spend: Decimal
+    left_today: Decimal
+    days_of_allowance_used: float
+    is_over_daily_safe: bool
+    overage_amount: Decimal
+    status: str  # SAFE | OVER_DAILY_LIMIT
+    headline: str
+    guidance: str
+    unlock_preview: Optional[str] = None
+    alternatives: List[InterceptAlternative] = []

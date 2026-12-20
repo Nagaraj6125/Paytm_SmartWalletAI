@@ -22,6 +22,7 @@ import type {
   MerchantProfile,
   NeighborhoodCombo,
   Offer,
+  PrePinIntercept,
   ProfileSummary,
   RecommendedOffer,
   RecurringBill,
@@ -195,6 +196,16 @@ export const growthApi = {
     apiClient.delete<{ message: string }>(`/growth/customer/bills/${billId}`).then((r) => r.data),
   claimFlashOffer: (flashId: string) =>
     apiClient.post<FlashClaimResponse>(`/growth/customer/flash/${flashId}/claim`).then((r) => r.data),
+  checkIntercept: (params: { amount: number; category: string; merchant_id?: string | null }) =>
+    apiClient
+      .get<PrePinIntercept>("/growth/customer/intercept-check", {
+        params: {
+          amount: params.amount,
+          category: params.category,
+          ...(params.merchant_id ? { merchant_id: params.merchant_id } : {}),
+        },
+      })
+      .then((r) => r.data),
 
   // Merchant
   getMerchantHub: () =>

@@ -1,11 +1,27 @@
 import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Copy, Gift, Handshake, Receipt, Search, Send, Share2, Store } from "lucide-react";
-import { ConfirmModal } from "../../components/ui/ConfirmModal";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Copy,
+  Gift,
+  Handshake,
+  Receipt,
+  Search,
+  Send,
+  Share2,
+  ShieldCheck,
+  Store,
+} from "lucide-react";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useToast } from "../../contexts/ToastContext";
-import { customerApi } from "../../services/api";
-import type { MerchantDirectoryItem, TransactionReceipt } from "../../types/api";
+import { customerApi, growthApi } from "../../services/api";
+import type {
+  InterceptAlternative,
+  MerchantDirectoryItem,
+  PrePinIntercept,
+  TransactionReceipt,
+} from "../../types/api";
 import {
   CATEGORIES,
   extractErrorMessage,
@@ -26,6 +42,8 @@ export const MerchantPaymentPage: React.FC = () => {
   const [description, setDescription] = useState("");
   const [rewardCode, setRewardCode] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [interceptData, setInterceptData] = useState<PrePinIntercept | null>(null);
+  const [interceptLoading, setInterceptLoading] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState(() => newIdempotencyKey("spend"));
   const [receipt, setReceipt] = useState<TransactionReceipt | null>(null);
 
@@ -106,7 +124,7 @@ export const MerchantPaymentPage: React.FC = () => {
     setReceipt(null);
   };
 
-  const handleReview = (e: React.FormEvent) => {
+  const handleReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (mode === "merchant" && !selectedMerchant) {
       showToast("Please select a merchant first.", "error");
@@ -120,7 +138,35 @@ export const MerchantPaymentPage: React.FC = () => {
       showToast("Insufficient Demo Wallet balance. Add simulated money first.", "error");
       return;
     }
-    setConfirmOpen(true);
+    setInterceptLoading(true);
+    try {
+      const check = await growthApi.checkIntercept({
+        amount: parsedAmount,
+        category,
+        merchant_id: mode === "merchant" ? selectedMerchant?.merchant_id : null,
+      });
+      setInterceptData(check);
+    } catch {
+      setInterceptData(null);
+    } finally {
+      setInterceptLoading(false);
+      setConfirmOpen(true);
+    }
+  };
+
+  const handleSwitchToAlternative = (alt: InterceptAlternative) => {
+    const match = (merchants || []).find((m) => m.merchant_id === alt.merchant_id) || {
+      merchant_id: alt.merchant_id,
+      business_name: alt.merchant_name,
+      business_category: alt.category,
+    };
+    setMode("merchant");
+    setSelectedMerchant(match);
+    setCategory(alt.category);
+    setAmountStr(String(Number(alt.estimated_spend)));
+    setDescription(alt.deal_title);
+    setConfirmOpen(false);
+    showToast(`Switched to ${alt.merchant_name} — saving ~${formatINR(alt.estimated_savings)}!`, "success");
   };
 
   return (
@@ -283,11 +329,17 @@ export const MerchantPaymentPage: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={mode === "merchant" && !selectedMerchant}
+                disabled={interceptLoading || (mode === "merchant" && !selectedMerchant)}
                 className="w-full py-3 rounded-xl bg-gradient-to-r from-[#002970] to-[#0070E0] text-white font-bold text-sm disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 <Send className="h-4 w-4" />
-                <span>{mode === "own" ? "Add Spending Entry" : "Review & Pay Merchant"}</span>
+                <span>
+                  {interceptLoading
+                    ? "Running Safe-to-Spend Check..."
+                    : mode === "own"
+                      ? "Add Spending Entry"
+                      : "Review & Pay Merchant"}
+                </span>
               </button>
             </form>
           </div>
@@ -389,19 +441,114 @@ export const MerchantPaymentPage: React.FC = () => {
         </div>
       </div>
 
-      <ConfirmModal
-        open={confirmOpen}
-        title={mode === "own" ? "Confirm Spending Entry" : "Confirm Merchant Payment"}
-        description={
-          mode === "own"
-            ? `Record ${formatINR(parsedAmount || 0)} spending under ${category}?`
-            : `Pay ${formatINR(parsedAmount || 0)} to ${selectedMerchant?.business_name || "merchant"} under category ${category}?`
-        }
-        confirmLabel="Confirm"
-        loading={payMutation.isPending}
-        onConfirm={() => payMutation.mutate()}
-        onCancel={() => setConfirmOpen(false)}
-      />
+      {/* Pre-PIN Smart Intercept Review Modal */}
+      {confirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 animate-fade-up">
+          <div className="bg-white rounded-2xl border border-[#E7E5E0] max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                Pre-PIN Smart Intercept
+              </span>
+              <h3 className="text-lg font-bold text-[#111827] mt-0.5">
+                {mode === "own"
+                  ? `Confirm ${formatINR(parsedAmount || 0)} (${category})`
+                  : `Confirm ${formatINR(parsedAmount || 0)} to ${selectedMerchant?.business_name}`}
+              </h3>
+            </div>
+
+            {interceptData && (
+              <div
+                className={`rounded-xl border p-4 space-y-2 ${
+                  interceptData.is_over_daily_safe
+                    ? "bg-[#FFFBF2] border-amber-200"
+                    : "bg-[#F4FBF7] border-emerald-200"
+                }`}
+              >
+                <div className="flex items-start gap-2.5">
+                  {interceptData.is_over_daily_safe ? (
+                    <AlertTriangle className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+                  ) : (
+                    <ShieldCheck className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
+                  )}
+                  <div>
+                    <div
+                      className={`text-sm font-bold ${
+                        interceptData.is_over_daily_safe ? "text-amber-900" : "text-emerald-900"
+                      }`}
+                    >
+                      {interceptData.headline}
+                    </div>
+                    <p className="text-xs text-stone-600 mt-0.5">{interceptData.guidance}</p>
+                    {interceptData.unlock_preview && (
+                      <p className="text-xs font-semibold text-[#002970] mt-1.5">
+                        {interceptData.unlock_preview}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {interceptData?.is_over_daily_safe && interceptData.alternatives.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-xs font-bold text-stone-700">
+                  Cheaper Nearby Alternatives Right Now:
+                </div>
+                {interceptData.alternatives.map((alt) => (
+                  <div
+                    key={`${alt.merchant_id}-${alt.deal_title}`}
+                    className="rounded-xl border border-orange-200 bg-orange-50/50 p-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[#111827] truncate">
+                        {alt.merchant_name} &bull; {formatINR(alt.estimated_spend)}
+                      </div>
+                      <div className="text-[11px] text-stone-600 truncate">{alt.deal_title}</div>
+                      <div className="text-[11px] font-semibold text-emerald-700 mt-0.5">
+                        Save ~{formatINR(alt.estimated_savings)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchToAlternative(alt)}
+                      className="px-3 py-1.5 rounded-lg bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 shrink-0"
+                    >
+                      Switch Deal
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2.5 pt-2 border-t border-stone-100">
+              <button
+                type="button"
+                onClick={() => setConfirmOpen(false)}
+                disabled={payMutation.isPending}
+                className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={payMutation.isPending}
+                onClick={() => payMutation.mutate()}
+                className={`px-4 py-2 rounded-xl text-xs font-bold text-white ${
+                  interceptData?.is_over_daily_safe
+                    ? "bg-amber-700 hover:bg-amber-800"
+                    : "bg-[#002970] hover:bg-[#003a99]"
+                }`}
+              >
+                {payMutation.isPending
+                  ? "Processing..."
+                  : interceptData?.is_over_daily_safe
+                    ? "Pay Anyway"
+                    : "Confirm & Pay"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
